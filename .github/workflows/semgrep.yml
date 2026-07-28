@@ -1,10 +1,14 @@
-﻿name: Semgrep SAST
+﻿name: Semgrep SAST with Auto-Issue Creation
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   semgrep:
@@ -32,3 +36,18 @@ jobs:
         with:
           name: semgrep-results
           path: semgrep-results.json
+
+      - name: Create GitHub Issue if vulnerabilities found
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FINDINGS=$(jq '.results | length' semgrep-results.json)
+          echo "Found $FINDINGS vulnerabilities"
+          if [ "$FINDINGS" -gt 0 ]; then
+            TITLE="Security Alert: $FINDINGS vulnerability(ies) detected by Semgrep"
+            BODY=$(jq -r '.results[] | "**File:** \(.path)\n**Line:** \(.start.line)\n**Rule:** \(.check_id)\n**Severity:** \(.extra.severity)\n**Message:** \(.extra.message)\n\n---\n"' semgrep-results.json)
+            gh issue create --title "$TITLE" --body "$BODY" --label "security,automated"
+          else
+            echo "No vulnerabilities found - no issue created"
+          fi
